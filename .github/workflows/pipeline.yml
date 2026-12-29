@@ -1,0 +1,51 @@
+# Microservices: only the services that changed are tested and deployed.
+name: Microservices CI/CD
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  detect:
+    runs-on: ubuntu-latest
+    outputs:
+      users: ${{ steps.check.outputs.users }}
+      orders: ${{ steps.check.outputs.orders }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          export GIT_PREVIOUS_SUCCESSFUL_COMMIT=$(gh run list --workflow pipeline.yml --branch main --status success --limit 1 --json headSha --jq '.[0].headSha // ""')
+          for s in users orders; do
+            if sh scripts/changed.sh $s; then echo "$s=true"; else echo "$s=false"; fi >> "$GITHUB_OUTPUT"
+          done
+  users:
+    needs: detect
+    if: needs.detect.outputs.users == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sh test.sh
+        working-directory: services/users
+      - uses: actions/upload-artifact@v4
+        with:
+          name: users-release-${{ github.run_number }}
+          path: services/users/app.sh
+  orders:
+    needs: detect
+    if: needs.detect.outputs.orders == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sh test.sh
+        working-directory: services/orders
+      - uses: actions/upload-artifact@v4
+        with:
+          name: orders-release-${{ github.run_number }}
+          path: services/orders/app.sh
